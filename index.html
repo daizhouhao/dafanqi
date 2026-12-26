@@ -1,0 +1,765 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>翻棋 · 双人对弈与人机对弈</title>
+<meta name="theme-color" content="#302e2b">
+<meta name="description" content="在手机或电脑上玩翻棋。支持同屏双人和人机对弈，可悔棋、查看棋谱与双方余子。">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='21' r='19' fill='%235e8538'/%3E%3Ccircle cx='20' cy='19' r='18' fill='%239bcc60'/%3E%3Ccircle cx='20' cy='19' r='13' fill='none' stroke='%23547b34' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box}
+:root{
+ color-scheme:dark;--bg:#302e2b;--panel:#262522;--well:#211f1d;--white:#f5f4f1;--muted:#bcbab6;--green:#83b64c;
+ --pale:#eeeed2;--grass:#7a9d57;--red:#b73231;--blue:#2361a1;
+ --kai:KaiTi,STKaiti,"Kaiti SC","FZKai-Z03","Songti SC",serif;
+ --gap:clamp(20px,2.25vw,42px);--edge:clamp(16px,3vw,64px);
+ --sidebar:clamp(315px,28.2vw,440px);--bar:clamp(54px,7.6svh,78px);
+ --width:min(calc((100svh - 2 * var(--bar) - 4svh) * 1.125),calc(100vw - 2 * var(--edge) - var(--gap) - var(--sidebar)),1050px);
+ --pad:clamp(16px,1.62vw,28px);
+}
+html{background:var(--bg);-webkit-text-size-adjust:100%}
+body{background:var(--bg);margin:0;color:var(--white);font:16px "Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+button{appearance:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:.5em;font:inherit;font-weight:600;color:inherit;white-space:nowrap;background:none;border:0;padding:0;border-radius:7px;touch-action:manipulation;transition:background-color .15s,color .15s,transform .15s}
+button:focus-visible{outline:3px solid #a5d470;outline-offset:2px;z-index:5}
+button:disabled{cursor:default;color:#84837e}
+button:active:enabled:not(.cell){transform:translateY(1px)}
+svg{display:block;flex-shrink:0}
+[hidden],.defs{display:none!important}
+.icon{width:1.35em;height:1.35em;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round}
+main{min-height:100svh;display:grid;grid-template-columns:var(--width) var(--sidebar);gap:var(--gap);place-content:center;align-items:center}
+.table{min-width:0}
+.side{width:100%;height:var(--bar);justify-content:start;gap:11px;font-size:clamp(16px,1.35vw,21px)}
+.portrait{display:grid;place-items:center;background:#527faf;border-radius:6px;width:calc(var(--bar) * .66);aspect-ratio:1;box-shadow:inset 0 0 0 1px #ffffff18}
+.red .portrait{background:#c6584c}
+.portrait svg{width:72%;height:72%;color:#fffcf4}
+.side small{font-size:14px;color:var(--muted);font-weight:400}
+.side b{font-weight:500;font-family:Arial,sans-serif}
+.playing{margin-left:auto;font-size:.81em;display:flex;align-items:center;gap:9px;color:#e6e6e1;font-weight:500;padding-right:2px}
+.playing:not(:empty):before{content:"";width:9px;height:9px;border-radius:50%;background:#9cca62}
+.frame{position:relative;container-type:inline-size;isolation:isolate;aspect-ratio:9/8}
+#board{position:absolute;inset:0;display:grid;grid-template-columns:repeat(9,1fr);grid-template-rows:repeat(8,1fr);overflow:hidden;border-radius:7px;background:var(--pale)}
+.cell{border-radius:0;position:relative;background:var(--pale);color:#658642;outline:0;perspective:300px}
+.cell:nth-child(odd){background:var(--grass);color:#f1f2da}
+.cell:not(.clickable){cursor:default}
+.cell.selected,.cell.last{background:#f5f680}
+.cell.selected:nth-child(odd),.cell.last:nth-child(odd){background:#bbcc46;color:#52682e}
+.cell:focus-visible,.cell.selected{outline:none;box-shadow:inset 0 0 0 .48cqw #314c28}
+.cell.capture{box-shadow:inset 0 0 0 .58cqw #c63e36}
+.move:after{content:"";position:absolute;width:31%;aspect-ratio:1;border-radius:50%;background:#203a21aa}
+.axis{position:absolute;font:bold max(7.5px,1.55cqw)/1 Arial,sans-serif;left:.38cqw;top:.36cqw}
+.axis.file{inset:auto .35cqw .26cqw auto}
+.piece{display:grid;place-items:center;width:80%;aspect-ratio:1;border-radius:50%;top:-.14cqw;transition:transform .13s;pointer-events:none;backface-visibility:hidden;position:relative}
+.piece.hidden{background:linear-gradient(150deg,#515353,#363837 73%);box-shadow:0 0 0 .22cqw #222321,0 .39cqw 0 .18cqw #20221f,0 .62cqw .4cqw #16191066,inset 0 .26cqw .08cqw #ffffff36}
+.piece:after{content:"";position:absolute;inset:9%;border-radius:50%;border:.28cqw solid currentColor}
+.hidden:after{color:#232523;box-shadow:0 .14cqw .05cqw #ffffff30,inset 0 .16cqw .04cqw #ffffff26}
+.revealed{background:#fff8e9;box-shadow:0 0 0 .23cqw #403d35,0 .39cqw 0 .1cqw #b6aa8d,0 .48cqw 0 .21cqw #403d35,0 .66cqw .45cqw #16191066,inset 0 .35cqw .06cqw #fff;font:bold 5.75cqw/1 var(--kai)}
+.revealed.red,.mini-piece.red{color:var(--red)}
+.revealed.blue,.mini-piece.blue{color:var(--blue)}
+.selected .piece{transform:translateY(-5%)}
+.flip{animation:flip .23s ease-out}
+@keyframes flip{from{transform:translateY(-8%) rotateY(88deg)}}
+#toast{pointer-events:none;position:absolute;bottom:4%;left:50%;transform:translate(-50%,10px);font-size:14px;background:#211f1df5;color:#fff;opacity:0;border-radius:7px;transition:.18s;width:max-content;max-width:95%;padding:10px 18px;z-index:4;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+aside{display:flex;flex-direction:column;background:var(--panel);height:calc(var(--width) * 8 / 9);border-radius:12px;min-height:440px;padding:var(--pad);gap:clamp(14px,2.5svh,26px);min-width:0}
+header{display:flex;align-items:center;gap:4px}
+h1{margin:0 auto 0 0;font-size:clamp(24px,2.08vw,32px);display:flex;align-items:center;gap:.3em;line-height:1.1}
+h1 svg{width:1.35em}
+header button,dialog .close{height:36px;width:36px;color:var(--muted)}
+nav,.actions,.confirm{display:flex;gap:8px}
+nav{padding:4px;border-radius:9px;background:#191816;font-size:clamp(14px,1.15vw,18px)}
+nav button,.actions button,.confirm button{flex:1;min-height:clamp(38px,5.3svh,52px);color:#bfbeb9}
+nav button[aria-pressed=true]{background:#484642;box-shadow:0 2px 4px #0003;color:#fff}
+.notes{display:flex;flex-direction:column;flex:1;min-height:0}
+.tabs{display:flex;align-items:center;gap:22px;font-size:15px}
+.tabs button{color:#aaa9a5;border-radius:0;padding:0 1px 11px;border-bottom:3px solid transparent}
+.tabs button[aria-pressed=true]{color:#fff;border-color:var(--green)}
+#moveNumber{font:14px Arial;color:var(--muted)}
+#moveNumber:empty{display:none}
+#timeline,#pieceSummary{background:var(--well);border-radius:0 6px 6px 6px;min-height:0;flex:1}
+#timeline{display:flex;flex-direction:column;position:relative}
+#moveLog{overflow:auto;scrollbar-width:thin;flex:1}
+#phaseText{padding:12px 4px;text-align:center;color:#c0bfba;font-size:14px;background:#ffffff05}
+#moveLog:empty+#phaseText{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:14px;background:none;font-size:16px}
+.log-item{display:flex;align-items:center;gap:12px}
+.log-item{padding:11px 14px;font-size:15px;color:#e2e1dc}
+.log-item:nth-child(even){background:#ffffff07}
+.log-item small{min-width:22px;font:14px Arial;color:#aba9a5}
+.log-item .red{color:#fe9186}
+.log-item .blue{color:#86baf0}
+.log-item em{margin-left:auto;font:14px Arial;color:var(--muted)}
+.actions button,.confirm .close{background:#3a3935;color:#e6e5e2;font-size:clamp(14px,1.1vw,17px)}
+.actions button:disabled{background:#33322f;color:#94938e}
+.main{color:white;background:var(--green);font-size:clamp(18px,1.42vw,23px);text-shadow:0 1px 2px #36591f52;box-shadow:0 4px #588133;width:100%;height:clamp(46px,6.8svh,68px);margin:12px 0 4px}
+.confirm{align-items:stretch;margin:22px 0 4px}
+.confirm .main{margin:0;height:44px;font-size:16px}
+dialog{background:#2b2a27;box-shadow:0 24px 80px #0005;color:var(--white);width:min(92vw,460px);max-height:86svh;overscroll-behavior:contain;border:0;border-radius:14px;padding:26px;line-height:1.7;font-size:15px}
+dialog::backdrop{background:#10100f99}
+dialog h2{font-size:24px;margin:0}
+dialog h3{font-size:16px;margin:18px 0 6px}
+dialog p{margin:8px 0;color:#d2d1cc}
+dialog .close:not(.confirm button){position:absolute;right:14px;top:14px}
+dialog .keys{margin-top:18px;font-size:13px}
+kbd{border:1px solid #676660;border-radius:5px;padding:1px 4px;background:#373532}
+.ladder{display:grid;grid-template-columns:repeat(7,1fr);gap:16px 0;text-align:center;padding:14px 4px;align-content:center;overflow:auto}
+.mini-piece{display:grid;place-items:center;border-radius:50%;background:#fff8e9;box-shadow:0 2px #ac9f84,inset 0 0 0 2px #fff3da,inset 0 0 0 3px currentColor;font:bold 20px/1 var(--kai);width:1.7em;height:1.7em;margin:auto}
+.ladder small{display:block;font:14px Arial;margin-top:7px;color:var(--muted)}
+.out{opacity:.43}
+#endText,.empty{text-align:center;padding:18px 0;color:var(--muted)}
+@media(hover:hover){
+ button:enabled:not(.cell,.side,.tabs button,.main,[aria-pressed=true]):hover,header button:hover{background-color:#504f4a;color:white}
+ .tabs button:hover,.side:hover small{color:white}
+ .main:hover{background:#93c455}
+ .clickable:hover .piece{transform:translateY(-6%)}
+ .move:hover:after{width:38%}
+}
+/* Touch and pointer interaction */
+.cell.can-drag {touch-action:none;cursor:grab}
+.cell.drag-source .piece {opacity:.25}
+.cell.drop {box-shadow:inset 0 0 0 .52cqw #fff8}
+
+
+.frame.drag-board {cursor:grabbing;touch-action:none}
+.frame>.floating {pointer-events:none;position:absolute;z-index:20;width:8.89%;transform:translate(-50%,-50%);filter:drop-shadow(0 4px 3px #0003)}
+#board .axis{pointer-events:none}
+#board .cell.active-move{z-index:2}
+#board .cell.clickable:active .piece{transform:translateY(0)}
+
+#board .move:after{background:#263e24a1}
+
+#board .capture:before{content:"";position:absolute;width:92%;height:92%;border-radius:50%;box-shadow:0 0 0 5cqw #af302ce0}
+#board .capture{box-shadow:none;overflow:hidden}
+#board .cell:focus-visible{box-shadow:inset 0 0 0 .48cqw #243f25}
+#board .cell.drop{box-shadow:inset 0 0 0 .48cqw #fff9}
+#toast{bottom:auto;top:-53px;line-height:1.4;padding:9px 14px;white-space:nowrap;max-width:100%;font-size:14px}
+nav .short-name{display:none}
+#moveNumber{font-variant-numeric:tabular-nums}
+nav button:focus-visible,button:focus-visible{outline-offset:-2px}
+#restart .close{width:auto;height:44px}
+#gameOverModal{text-align:center}
+#gameOverModal h2{margin-top:12px}
+#moveLog{overscroll-behavior:contain;scrollbar-color:#64615a transparent}
+#phaseText{line-height:1.4}
+@media(max-height:730px),(max-width:1050px){
+ aside{gap:12px;padding:16px}
+ .main{margin-top:10px;height:44px}
+ .tabs button{padding-bottom:7px}
+ .ladder{align-content:safe center}
+}
+@media(max-width:940px) and (min-aspect-ratio:1/1) and (min-width:560px){
+ :root{--sidebar:clamp(252px,32vw,295px);--edge:1.65vw;--gap:1.9vw}
+ aside{padding:13px}
+ .actions button{gap:4px}
+ .mini-piece{font-size:17px}
+}
+@media(orientation:landscape) and (max-height:550px) and (min-width:560px){
+ :root{--sidebar:clamp(250px,34vw,330px);--bar:clamp(33px,10svh,49px);--gap:2vw;--edge:max(2vw,env(safe-area-inset-left),env(safe-area-inset-right));--width:min(calc((96svh - var(--bar) * 2 - env(safe-area-inset-bottom)) * 1.125),calc(100vw - var(--sidebar) - 2 * var(--edge) - var(--gap)))}
+ main{padding:env(safe-area-inset-top) var(--edge) env(safe-area-inset-bottom)}
+ aside{min-height:0;height:calc(96svh - env(safe-area-inset-bottom));padding:10px 12px;gap:clamp(5px,2.2svh,10px)}
+ nav button,.actions button{min-height:clamp(33px,9svh,43px);gap:4px}
+ header button{height:32px}
+ h1{font-size:20px}
+ .main{height:clamp(34px,9.5svh,44px);font-size:16px;margin-top:8px}
+ .mini-piece{font-size:17px}
+ .tabs button{font-size:14px;padding-bottom:4px}
+ #phaseText{padding:5px;font-size:13px}
+ .ladder{gap:7px 0;padding:6px 0}
+ .log-item{padding:6px 9px;gap:9px;font-size:13px}
+ .side{font-size:14px;gap:7px}
+ .side small{font-size:12px}
+ #toast{top:2%;font-size:13px}
+}
+@media(max-width:559px),(max-width:960px) and (orientation:portrait){
+ :root{--bar:clamp(46px,6.5svh,62px);--width:min(100vw,calc((100svh - 220px) * 1.125),760px);--side-space:clamp(10px,3.5vw,23px);--tap:clamp(44px,5.7svh,52px)}
+ main{width:var(--width);display:flex;flex-direction:column;margin:auto;gap:0;align-items:stretch;justify-content:flex-start;padding:max(6px,env(safe-area-inset-top)) 0 max(10px,env(safe-area-inset-bottom));position:relative}
+ aside{display:contents}
+ header{order:-2;height:52px;padding:0 calc(var(--side-space) - 9px) 0 var(--side-space);gap:0}
+ h1{font-size:22px;gap:5px}
+ h1 svg{width:1.25em}
+ header button{width:42px;height:44px}
+ nav{position:absolute;top:calc(max(6px,env(safe-area-inset-top)) + 3px);height:46px;left:50%;transform:translateX(-50%);padding:3px;gap:0;width:clamp(134px,39vw,208px);font-size:15px;background:#22211f}
+ nav button{min-height:auto}
+ nav .long-name,nav .icon{display:none}
+ nav .short-name{display:block}
+ .table{order:0}
+ .side{gap:9px;padding:0 var(--side-space);border-radius:0;font-size:16px}
+ .side small{font-size:13px}
+ .playing{font-size:14px}
+ .portrait{width:calc(.6 * var(--bar))}
+ .frame{width:100%}
+ #board{border-radius:0}
+ .axis{font-size:max(7.5px,1.6cqw);left:.36cqw;top:.24cqw}
+ .axis.file{right:.35cqw;bottom:.1cqw}
+ .piece{width:79%}
+ .piece:after{border-width:max(1.25px,.32cqw)}
+ footer{order:1;display:flex;align-items:stretch;gap:7px;margin:5px var(--side-space) 11px}
+ .actions{flex:1;gap:7px}
+ .actions button,footer .main{height:var(--tap);min-height:0;font-size:clamp(14px,3.75vw,17px);gap:.33em}
+ footer .main{margin:0;width:30%;box-shadow:inset 0 -3px #5e8538}
+ .actions button{background:#474540}
+ .actions button:disabled{background:#3e3c38;color:#a2a19c}
+ footer .icon{width:1.23em}
+ .notes{order:2;flex:1;margin:0 var(--side-space);position:relative;min-height:112px}
+ #moveLog{position:absolute;inset:0 0 40px 0}
+ #phaseText{position:absolute;inset:auto 0 0 0;font-size:14px;padding:10px 0}
+ #moveLog:empty+#phaseText{font-size:15px}
+ #pieceSummary{position:absolute;inset:42px 0 0 0;min-height:151px;align-content:center}
+ .notes:has(#pieceSummary:not([hidden])){min-height:196px}
+ .tabs{gap:12px}
+ .tabs button{font-size:15px;height:42px;min-width:56px;padding:0 6px}
+ dialog{padding:22px 18px 18px;font-size:14px}
+ dialog .main{width:100%;height:46px;font-size:16px;margin:12px 0 4px}
+ dialog .confirm .main{height:44px;margin:0}
+ .ladder{padding:10px 2px;gap:10px 0}
+ .mini-piece{font-size:clamp(18px,5.2vw,24px)}
+ .log-item{padding:10px 12px;font-size:14px}
+ #toast{top:1%;font-size:13px}
+}
+@media(max-width:370px){
+ h1{font-size:19px}
+ header button{width:36px}
+ footer{gap:5px}
+ .actions{gap:5px}
+ .actions button,footer .main{font-size:13px}
+ footer .main svg{display:none}
+ nav{width:126px}
+}
+@media(max-width:559px) and (max-height:540px){
+ :root{--width: min(100vw,430px);--bar:42px}
+ main{padding-top:2px}
+ header{height:46px}
+ nav{top:2px}
+}
+@media(pointer:coarse){.keys{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* Keep the last row readable even when the phone changes orientation. */
+.log-item{padding-block:0;height:var(--line-height,42px);min-height:28px}
+#moveLog{scroll-snap-type:y proximity}
+.log-item{scroll-snap-align:start}
+@media(max-height:370px) and (orientation:landscape){
+ #pieceSummary{align-content:safe center;padding:2px 0;row-gap:3px;grid-template-columns:repeat(7,minmax(0,1fr))}
+ #pieceSummary .mini-piece{font-size:15px}
+ #pieceSummary small{font-size:12px;margin-top:4px}
+ .tabs button{line-height:18px}
+}
+@media(max-width:559px),(max-width:960px) and (orientation:portrait){
+ #moveLog{overscroll-behavior:auto}
+ #timeline,#pieceSummary{border-radius:6px}
+}
+@media(max-width:559px) and (max-height:640px){
+ .notes{min-height:108px}
+ .tabs button{height:38px}
+ .actions button,footer .main{height:44px}
+ header{height:46px}
+ nav{top:4px}
+ #phaseText{padding:6px 0;font-size:13px}
+ #moveLog{bottom:32px}
+}
+@media(orientation:landscape) and (max-height:370px) and (min-width:560px){
+ aside{padding-block:7px;gap:5px}
+ .main{margin-top:6px}
+}
+@media(min-width:560px) and (max-width:960px) and (orientation:portrait){
+ :root{--width:clamp(385px,min(98vw,calc((100svh - 375px) * 1.125)),780px)}
+ #pieceSummary{padding:5px 2px}
+}
+@media(max-width:350px) and (max-height:600px){
+ :root{--bar:42px}
+ .notes{min-height:66px}
+ #timeline:not(:has(#moveLog:empty)){min-height:68px}
+ footer{margin:1px var(--side-space) 4px}
+ #moveLog:empty+#phaseText{font-size:14px;padding:0}
+ #moveLog:not(:empty)+#phaseText{display:none}
+ #moveLog:not(:empty){bottom:0}
+}
+</style>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<symbol id="icon-user" viewBox="0 0 24 24"><path d="M17 8a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM3 22v-1a7 6 0 0 1 7-6h4a7 6 0 0 1 7 6v1Z"/></symbol>
+<symbol id="icon-help" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 9a3 3 0 1 1 4.7 2.5Q12 12.5 12 14M12 17v.15"/></symbol>
+<symbol id="icon-people" viewBox="0 0 24 24"><path d="M15 20v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M16 4a3.5 3.5 0 0 1 0 6.6M18 13a5 5 0 0 1 4 5v2"/></symbol>
+<symbol id="icon-cpu" viewBox="0 0 24 24"><path d="M8 4h8a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4ZM9 9h6v6H9zM9 2v2m6-2v2m0 16v2m-6-2v2M2 9h2m-2 6h2m16 0h2m-2-6h2"/></symbol>
+<symbol id="icon-sound" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q6 7 0 14"/></symbol>
+<symbol id="icon-mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/></symbol>
+<symbol id="icon-reset" viewBox="0 0 24 24"><path d="M3.5 4v6h6M4 10a8.5 8.5 0 1 1 .4 6"/></symbol>
+<symbol id="icon-undo" viewBox="0 0 24 24"><path d="M9 5 3 11l6 6M4 11h10q7 0 7 8"/></symbol>
+<symbol id="icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+</defs></svg>
+<main>
+  <section class="table" aria-label="对局">
+    <button class="side blue" title="查看棋子余量">
+      <span class="portrait" id="opponent"><svg class="icon" aria-hidden="true"><use href="#icon-user"/></svg></span>
+      <strong id="blueLabel">蓝方</strong><small><b id="blueCount">16</b> 子</small>
+      <span class="playing" aria-live="polite"></span>
+    </button>
+    <div class="frame">
+      <div id="board" aria-label="翻棋棋盘" role="group" aria-describedby="keyboardHelp"></div>
+      <span id="keyboardHelp" hidden>方向键选择格子，回车翻棋、选子或落子。</span>
+      <div role="status" id="toast"></div>
+    </div>
+    <button class="side red" title="查看棋子余量">
+      <span class="portrait"><svg class="icon" aria-hidden="true"><use href="#icon-user"/></svg></span>
+      <strong id="redLabel">红方</strong><small><b id="redCount">16</b> 子</small>
+      <span class="playing" aria-live="polite"></span>
+    </button>
+  </section>
+  <aside>
+    <header>
+      <h1><svg aria-hidden="true" viewBox="0 0 38 38"><g transform="rotate(-20 19 19)"><rect x="3" y="9" width="32" height="25" rx="12.5" fill="#618839"/><ellipse cx="19" cy="18" rx="16" ry="13" fill="#9bcc60"/><ellipse cx="19" cy="18" rx="11.5" ry="9" stroke="#547b34" fill="none" stroke-width="2"/><path d="M9 9Q18 3 27 8" stroke="#d7ef9e" fill="none" stroke-linecap="round" stroke-width="2"/></g></svg>翻棋</h1>
+      <button id="audioBtn" aria-label="音效" title="音效" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#icon-sound"/></svg></button>
+      <button id="helpBtn" aria-label="玩法说明" title="玩法说明"><svg class="icon" aria-hidden="true"><use href="#icon-help"/></svg></button>
+    </header>
+    <nav aria-label="对弈模式">
+      <button id="twoBtn" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#icon-people"/></svg> <span class="long-name">双人对弈</span><span class="short-name">双人</span></button>
+      <button id="modeBtn" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-cpu"/></svg> <span class="long-name">人机对弈</span><span class="short-name">人机</span></button>
+    </nav>
+    <section class="notes">
+      <div class="tabs">
+        <button id="recordBtn" aria-controls="timeline" aria-pressed="true">棋谱<span id="moveNumber"></span></button>
+        <button id="stockBtn" aria-controls="pieceSummary" aria-pressed="false">余子</button>
+      </div>
+      <div id="timeline">
+        <div id="moveLog" aria-label="行棋记录"></div>
+        <div id="phaseText" role="status"></div>
+      </div>
+      <div id="pieceSummary" class="ladder" hidden></div>
+    </section>
+    <footer>
+      <div class="actions">
+        <button id="undoBtn" title="悔棋 (U)"><svg class="icon" aria-hidden="true"><use href="#icon-undo"/></svg> 悔棋</button>
+        <button id="aiBtn" title="双人对弈时让电脑代走一步"><svg class="icon" aria-hidden="true"><use href="#icon-cpu"/></svg> 代走</button>
+      </div>
+      <button class="main" id="newGameBtn" title="新开一局 (R)"><svg class="icon" aria-hidden="true"><use href="#icon-reset"/></svg> 新开一局</button>
+    </footer>
+  </aside>
+</main>
+<dialog id="restart" aria-labelledby="restartTitle">
+  <h2 id="restartTitle">重新开局？</h2>
+  <p>当前对局和棋谱将被清空。</p>
+  <div class="confirm"><button class="close" autofocus>继续对局</button><button class="main" id="start">新开一局</button></div>
+</dialog>
+<dialog id="help" aria-labelledby="rulesTitle">
+<button class="close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+<h2 id="rulesTitle">翻棋玩法</h2>
+<div class="guide">
+<h3>开局与胜负</h3>
+<p>双方各有 16 枚棋子。红方先手，第一枚必翻出红子。人机对弈时你执红。吃光对方棋子，或让对方无棋可走且无暗棋可翻，即可获胜。同一棋盘和相同行棋方第三次出现时判和。</p>
+<h3>每回合选一种行动</h3>
+<p><b>翻棋</b>　点任意暗棋，从未翻棋子中随机抽取一枚，随后换对方行棋。没有可移动或可吃子的明棋时必须翻棋。</p>
+<p><b>走子</b>　选中己方明棋，向上、下、左、右走一格。圆点可走，红圈可吃。可点选落点，也可直接拖动明棋。中间一列可以走。</p>
+<p><b>代走</b>　双人对弈时，可让电脑替当前一方走一步。</p>
+<p><b>悔棋</b>　双人对弈撤回一手，人机对弈退回你上次行棋前。撤回翻棋后，再次翻开会重新抽取。</p><h3>吃子顺序</h3>
+<div class="ladder" id="ladder"></div>
+<p>从左至右等级递减。一般可吃相邻的同级或低级敌方明棋，另有三条特殊规则。</p>
+<p>将、帅不能吃兵、卒。兵、卒只能吃将、帅或同级。炮、砲吃子须沿直线隔一枚棋子，明暗均可作炮架，可吃任意等级的敌方明棋。</p>
+<p class="keys"><kbd>R</kbd> 新开一局　<kbd>U</kbd> 悔棋</p>
+</div>
+</dialog>
+<dialog id="gameOverModal" aria-labelledby="winnerText">
+<button class="close" aria-label="查看终局"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+<h2 id="winnerText"></h2>
+<p id="endText"></p>
+<button class="main" id="modalNewGameBtn">再来一局</button>
+</dialog>
+<script src="./fanqi.js"></script>
+<script>
+    'use strict';
+    const $ = query => document.querySelector(query);
+    const els = Object.fromEntries(['board','phaseText','moveNumber','redCount','blueCount','pieceSummary','moveLog','toast','modeBtn','aiBtn','gameOverModal','winnerText'].map(id=>[id,$('#'+id)]));
+    const {rows:ROWS, cols:COLS, pieces:PIECES} = Fanqi;
+    const COLORS = {red:'红方',blue:'蓝方'};
+    const RANK_LABELS = Array.from({length:7}, (_,i) => ['red','blue'].map(color =>
+      Object.keys(PIECES).find(key=>PIECES[key].color===color && PIECES[key].rank===i+1)));
+    const REASONS = {
+      elimination:'对方棋子已全部被吃掉',
+      no_moves:'对方无棋可走，也没有暗棋可翻',
+      threefold:'同一盘面与行棋方已出现三次'
+    };
+
+    // The engine owns the position and all legal actions. The UI keeps a read-only snapshot.
+    let game = Fanqi.createGame();
+    let state = game.state();
+    let selected = null, vsComputer = false, thinking = false, searchId = 0;
+    let renderedTurns=0, sound=true, audioContext, toastTimer;
+    const same = (point,row,col)=>point?.[0]===row && point[1]===col;
+    const isPlaying = ()=>state.status==='playing';
+    const autoTurn = ()=>isPlaying() && vsComputer && state.turn==='blue';
+    const canCurrentPlayerAct = ()=>isPlaying() && !thinking && !autoTurn();
+    const targets = ()=>selected ? state.legalMoves.filter(m=>same(m.from,selected.row,selected.col)) : [];
+    const canSelect = (row,col)=>state.legalMoves.some(m=>same(m.from,row,col));
+    const flipAt = (row,col)=>state.legalMoves.find(m=>m.type==='flip' && same(m.to,row,col));
+    function handleCellClick(row,col){
+      if(!canCurrentPlayerAct())return;
+      const action=targets().find(m=>same(m.to,row,col)) || flipAt(row,col);
+      if(action){
+        accept(game.play(action,state.revision));
+        return;
+      }
+      selected=canSelect(row,col) && !(selected?.row===row && selected.col===col) ? {row,col} : null;
+      render();
+    }
+    function render(){
+      renderBoard();
+      renderHud();
+      renderSummary();
+      renderLog();
+    }
+    function accept(snapshot){
+      selected=null;
+      state=snapshot;
+      render();
+      if(!isPlaying()){
+        $('#restart').close();
+        if(!els.gameOverModal.open)els.gameOverModal.showModal();
+      }else if(autoTurn()) computerTurn();
+    }
+    function cancelSearch(){
+      searchId++;
+      game.cancel();
+      thinking=false;
+      stopDrag();
+      selected=null;
+    }
+    async function computerTurn(){
+      if(!isPlaying() || thinking || (vsComputer && !autoTurn()))return;
+      cancelSearch();
+      const id=searchId;
+      const revision=state.revision;
+      thinking=true;
+      render();
+      try{
+        let result;
+        try{
+          result=await game.analyze();
+        }catch(error){
+          if(id!==searchId || error.name==='AbortError')return;
+          // If workers are unavailable, keep the same engine and avoid a stale move.
+          result=game.analyzeSync();
+        }
+        if(id!==searchId || revision!==state.revision || revision!==result.revision)return;
+        const next=game.play(result.move,result.revision);
+        thinking=false;
+        accept(next);
+      }catch(error){
+        if(id!==searchId || error.name==='AbortError')return;
+        console.error(error);
+        vsComputer=false;
+        showToast('电脑无法行棋，已切换为双人对弈');
+      }finally{
+        if(id===searchId && thinking){thinking=false;render()}
+      }
+    }
+    function setMode(enabled){
+      if(vsComputer===enabled)return;
+      cancelSearch();
+      vsComputer=enabled;
+      render();
+      if(autoTurn())computerTurn();
+    }
+    function undo(){
+      if(!state.ply)return;
+      cancelSearch();
+      els.gameOverModal.close();
+      // In solo play return to the previous human decision, including a completed reply.
+      const count=vsComputer && state.lastMove?.player==='blue' ? 2 : 1;
+      accept(game.undo(count));
+    }
+    function startGame(){
+      cancelSearch();
+      $('#restart').close();
+      els.gameOverModal.close();
+      switchTab(false);
+      enableCell(0);
+      accept(game.reset());
+    }
+    function requestGame(){
+      if(!isPlaying() || !state.ply)return startGame();
+      $('#restart').showModal();
+    }
+    function showToast(text){
+      clearTimeout(toastTimer);
+      els.toast.textContent=text;
+      els.toast.classList.add('show');
+      toastTimer=setTimeout(()=>els.toast.classList.remove('show'),2300);
+    }
+
+    function renderHud(){
+      const over=!isPlaying();
+      const hint=over ? state.winner?'获胜':'' : thinking?'思考中':state.firstFlip?'先手':'行棋中';
+      for(const color of Object.keys(COLORS)){
+        $('.side.'+color+' .playing').textContent=(state.winner||state.turn)===color?hint:'';
+        els[color+'Count'].textContent=Object.entries(state.remaining)
+          .reduce((sum,[name,n])=>sum+(PIECES[name].color===color?n:0),0);
+      }
+      $('#opponent use').setAttribute('href',vsComputer?'#icon-cpu':'#icon-user');
+      $('#redLabel').textContent=vsComputer?'红方（你）':'红方';
+      $('#blueLabel').textContent=vsComputer?'蓝方（电脑）':'蓝方';
+      const result=state.winner ? COLORS[state.winner]+'获胜':'和棋';
+      els.phaseText.textContent=over?result+' · '+state.ply+' 手':
+        thinking?'电脑正在思考…':state.firstFlip?'点击任意暗棋开始':
+        state.mandatoryFlip?'本回合只能翻棋':selected?'圆点可走，红圈可吃':
+        state.legalMoves.some(m=>m.type==='flip')?'翻开暗棋或选择己方明棋':'选择己方明棋';
+      els.moveNumber.textContent=state.ply||'';
+      els.modeBtn.setAttribute('aria-pressed',String(vsComputer));
+      $('#twoBtn').setAttribute('aria-pressed',String(!vsComputer));
+      els.aiBtn.disabled=vsComputer || thinking || over;
+      $('#undoBtn').disabled=!state.ply;
+      if(over){
+        els.winnerText.textContent=result;
+        els.winnerText.style.color=state.winner==='red'?'#ff9187':state.winner==='blue'?'#86baf0':'';
+        $('#endText').textContent=REASONS[state.reason]+'，共 '+state.ply+' 手。';
+      }
+    }
+    function renderSummary(){
+      els.pieceSummary.innerHTML=[0,1].map(i=>RANK_LABELS.map(pair=>{
+        const name=pair[i],def=PIECES[name],count=state.remaining[name];
+        return '<div class="'+(count?'':'out')+'" title="'+COLORS[def.color]+name+'，等级 '+def.rank+'"><span class="mini-piece '+def.color+'">'+name+'</span><small>'+count+'/'+def.count+'</small></div>';
+      }).join('')).join('');
+    }
+    function renderLog(){
+      const log=els.moveLog;
+      if(log.childElementCount===state.ply)return;
+      while(log.childElementCount>state.ply)log.firstChild.remove();
+      const entries=log.childElementCount+1===state.ply?null:game.history();
+      for(let i=log.childElementCount;i<state.ply;i++){
+        const {type,player,piece,captured,from,to}=entries?entries[i]:state.lastMove;
+        const line=document.createElement('div');
+        line.className='log-item';
+        const label=type==='flip'?'翻开 '+piece:type==='capture'?piece+' 吃 '+captured:piece+' 移动';
+        const coord=(from?square(...from)+'–':'')+square(...to);
+        line.innerHTML='<small>'+(i+1)+'</small><b class="'+player+'">'+COLORS[player]+'</b><span>'+label+'</span><em>'+coord+'</em>';
+        log.prepend(line);
+      }
+      log.scrollTop=0;
+    }
+
+    const boardCells = [];
+    let tabPos = 0;
+    const square = (row,col) => String.fromCharCode(97+col)+(ROWS-row);
+    const motion = matchMedia('(prefers-reduced-motion: no-preference)');
+    function enableCell(index) {
+      if(boardCells[tabPos]) boardCells[tabPos].tabIndex=-1;
+      tabPos = index;
+      boardCells[index].tabIndex=0;
+    }
+    function createBoard(){
+      for(let row=0;row<ROWS;row++){
+        for(let col=0;col<COLS;col++){
+          const cell=document.createElement('button');
+          cell.type='button';
+          cell.dataset.row=row;
+          cell.dataset.col=col;
+          cell.tabIndex=boardCells.length===0 ? 0:-1;
+          cell.addEventListener('focus',()=>enableCell(row*COLS+col));
+          cell.addEventListener('click',()=>handleCellClick(row,col));
+          if(col===0) cell.insertAdjacentHTML('beforeend','<span class="axis">'+(ROWS-row)+'</span>');
+          if(row===ROWS-1) cell.insertAdjacentHTML('beforeend','<span class="axis file">'+String.fromCharCode(97+col)+'</span>');
+          els.board.append(cell);
+          boardCells.push(cell);
+        }
+      }
+    }
+    function renderBoard() {
+      if(!boardCells.length) createBoard();
+      const {from,to}=state.lastMove||{};
+      const fresh=state.ply>renderedTurns;
+      const available=canCurrentPlayerAct();
+      const moves=targets();
+      for(let row=0;row<ROWS;row++){
+        for(let col=0;col<COLS;col++){
+          const cell=boardCells[row*COLS+col];
+          cell.className=col===4 ? 'cell river':'cell';
+          const move=moves.find(m=>same(m.to,row,col));
+          const active=selected?.row===row&&selected?.col===col;
+          const destination=same(to,row,col);
+          if(destination||(same(from,row,col))) cell.classList.add('last');
+          if(active) cell.classList.add('selected');
+          if(move) cell.classList.add(move.type);
+          const piece=state.board[row][col];
+          const name=!piece?'空格':piece==='?'?'暗棋':COLORS[PIECES[piece].color]+piece;
+          const action=active?'，已选中':move?.type==='capture'?'，可吃':move?'，可走':'';
+          cell.setAttribute('aria-label',square(row,col)+'，'+name+action);
+          const own=canSelect(row,col);
+          if(available && (move||own||flipAt(row,col)))cell.classList.add('clickable');
+          if(available && own)cell.classList.add('can-drag');
+          const existing=cell.querySelector('.piece');
+          if(!piece){existing?.remove();continue}
+          if(existing?.dataset.face===name)continue;
+          existing?.remove();
+          const token=document.createElement('span');
+          token.dataset.face=name;
+          token.setAttribute('aria-hidden','true');
+          token.className='piece '+(piece==='?'?'hidden':'revealed '+PIECES[piece].color);
+          if(piece!=='?') token.textContent=piece;
+          cell.append(token);
+          if(!fresh || !destination || dropped || !motion.matches) continue;
+          if(!from) token.classList.add('flip');
+          else {
+            const x=(from[1]-col)*cell.getBoundingClientRect().width;
+            const y=(from[0]-row)*cell.getBoundingClientRect().height;
+            cell.classList.add('active-move');
+            const anim=token.animate([{transform:'translate('+x+'px,'+y+'px)'},{transform:'translate(0,0)'}],
+                                    {duration:165,easing:'ease-out'});
+            anim.onfinish=()=>cell.classList.remove('active-move');
+          }
+        }
+      }
+      if (fresh && to) clack();
+      renderedTurns=state.ply;
+    }
+
+    // Click and drag share the same legal moves. Dropping on a hidden piece never flips it.
+    const frame = els.board.parentElement;
+    let drag = null, dropped = false;
+    function stopDrag() {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      if (els.board.hasPointerCapture(d.id)) els.board.releasePointerCapture(d.id);
+      d.ghost?.remove();
+      d.target?.classList.remove('drop');
+      frame.classList.remove('drag-board');
+      els.board.querySelector('.drag-source')?.classList.remove('drag-source');
+    }
+    els.board.addEventListener('pointerdown', e => {
+      const origin=e.target.closest('.can-drag');
+      if (!e.isPrimary || e.button!==0 || !origin || drag) return;
+      drag = {id:e.pointerId, x:e.clientX, y:e.clientY, row:+origin.dataset.row, col:+origin.dataset.col};
+    });
+    window.addEventListener('pointermove', e => {
+      const d=drag;
+      if(!d || d.id!==e.pointerId) return;
+      if (!d.ghost) {
+        if (Math.hypot(e.clientX-d.x,e.clientY-d.y)<6) return;
+        if (!canCurrentPlayerAct()) return stopDrag();
+        els.board.setPointerCapture(d.id);
+        if(selected?.row!==d.row || selected?.col!==d.col) handleCellClick(d.row,d.col);
+        const cell=els.board.children[d.row*COLS+d.col];
+        const token=cell.querySelector('.revealed');
+        if(!token) return stopDrag();
+        d.ghost=token.cloneNode(true);
+        d.ghost.classList.add('floating');
+        frame.append(d.ghost);
+        frame.classList.add('drag-board');
+        cell.classList.add('drag-source');
+      }
+      const box=frame.getBoundingClientRect();
+      d.ghost.style.left=e.clientX-box.left+'px';
+      d.ghost.style.top=e.clientY-box.top+'px';
+      d.target?.classList.remove('drop');
+      d.target=document.elementFromPoint(e.clientX,e.clientY)?.closest('.cell:is(.move,.capture)');
+      d.target?.classList.add('drop');
+    });
+    window.addEventListener('pointerup',e=>{
+      if(drag?.id!==e.pointerId) return;
+      const moved=!!drag.ghost;
+      stopDrag();
+      if(!moved) return;
+      const landing=document.elementFromPoint(e.clientX,e.clientY)?.closest('.cell:is(.move,.capture)');
+      if(!landing || !canCurrentPlayerAct()) return;
+      dropped=true;
+      handleCellClick(+landing.dataset.row,+landing.dataset.col);
+      dropped=false;
+    });
+    window.addEventListener('pointercancel',stopDrag);
+    window.addEventListener('blur',stopDrag);
+    window.addEventListener('resize',stopDrag);
+    els.board.addEventListener('lostpointercapture', e=>{
+      if (e.target===els.board && drag?.id===e.pointerId) stopDrag();
+    });
+
+    function clack() {
+      if (!sound || !audioContext || audioContext.state !== 'running') return;
+      const ctx = audioContext;
+      const buf = ctx.createBuffer(1,Math.round(ctx.sampleRate*.125),ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i=0;i<data.length;i++) {
+        const t = i/ctx.sampleRate;
+        data[i] = .14*(Math.sin(2950*t)+.65*Math.sin(7960*t)+.24*Math.sin(13770*t))*Math.exp(-48*t)+.13*Math.sin(1.47*i*i)*Math.exp(-230*t);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer=buf; src.connect(ctx.destination); src.start();
+    }
+    function armSound() {
+      if (!sound || !window.AudioContext) return;
+      try {
+        audioContext ??= new AudioContext();
+        if (audioContext.state==='suspended') audioContext.resume().catch(()=>{});
+      } catch {}
+    }
+
+    document.addEventListener('pointerdown',armSound,{passive:true});
+    try{sound=localStorage.getItem('fanqi.audio')!=='off'}catch{}
+    function displaySound(){
+      $('#audioBtn').setAttribute('aria-pressed',String(sound));
+      $('#audioBtn use').setAttribute('href',sound?'#icon-sound':'#icon-mute');
+      $('#audioBtn').title=sound?'关闭音效':'开启音效';
+    }
+    displaySound();
+    $('#audioBtn').onclick=()=>{
+      sound=!sound;
+      displaySound();
+      try{localStorage.setItem('fanqi.audio',sound?'on':'off')}catch{}
+      if(sound){armSound();clack()}
+    };
+    $('#ladder').innerHTML=[0,1].map(i=>RANK_LABELS.map(pair=>'<span class="mini-piece '+PIECES[pair[i]].color+'">'+pair[i]+'</span>').join('')).join('');
+    $('#helpBtn').onclick = () => $('#help').showModal();
+    function switchTab(stock) {
+      $('#timeline').hidden=stock;
+      els.pieceSummary.hidden=!stock;
+      $('#recordBtn').setAttribute('aria-pressed',String(!stock));
+      $('#stockBtn').setAttribute('aria-pressed',String(stock));
+    }
+    $('#recordBtn').onclick = () => switchTab(false);
+    $('#stockBtn').onclick = () => switchTab(true);
+    for (const b of document.querySelectorAll('.side')) b.onclick=()=>{
+      switchTab(true);
+      if (els.pieceSummary.getBoundingClientRect().bottom>innerHeight) els.pieceSummary.scrollIntoView({block:'nearest'});
+    };
+    for(const d of document.querySelectorAll('dialog')) {
+      const close = d.querySelector('.close');
+      if (close) close.onclick=()=>d.close();
+      d.addEventListener('click',e=>{
+        if(e.target!==d || !close) return;
+        const r=d.getBoundingClientRect();
+        if(e.clientX<r.x||e.clientX>r.right||e.clientY<r.y||e.clientY>r.bottom)d.close();
+      });
+    }
+
+    $("#newGameBtn").onclick=requestGame;
+    $("#start").onclick=$("#modalNewGameBtn").onclick=startGame;
+    $("#undoBtn").onclick=undo;
+    els.modeBtn.onclick=()=>setMode(true);
+    $("#twoBtn").onclick=()=>setMode(false);
+    els.aiBtn.onclick=()=>computerTurn();
+    window.addEventListener('keydown',e=>{
+      if(drag && e.key==="Escape") stopDrag();
+      if (drag || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.isComposing) return;
+      if ($('#restart').open || $('#help').open) return;
+      const k=e.key.toLowerCase();
+      if(k==='r') requestGame();
+      if(k==='u') undo();
+      if(!e.target.matches('.cell')) return;
+      const step={ArrowUp:-COLS,ArrowDown:COLS,ArrowLeft:-1,ArrowRight:1}[e.key];
+      if(step) {
+        e.preventDefault();
+        const idx=Number(e.target.dataset.row)*COLS+Number(e.target.dataset.col);
+        if (Math.abs(step)===1 && Math.floor(idx/COLS)!==Math.floor((idx+step)/COLS)) return;
+        els.board.children[idx+step]?.focus();
+      }
+    });
+    const logSize = new ResizeObserver(([entry]) => {
+      const h=entry.contentRect.height;
+      if(!h) return;
+      const preferred=innerHeight < 551 ? 31 : innerWidth < 600 ? 38 : 42;
+      const count=Math.max(1,Math.round(h/preferred));
+      els.moveLog.style.setProperty('--line-height',h/count+'px');
+    });
+    logSize.observe(els.moveLog);
+
+    render();
+</script>
+</body>
+</html>
