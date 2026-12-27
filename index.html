@@ -419,7 +419,7 @@ body.online .main:disabled{background:#44433e;color:#aaa9a4;box-shadow:none;text
 <h2 id="rulesTitle">翻棋玩法</h2>
 <div class="guide">
 <h3>开局与胜负</h3>
-<p>双方各有 16 枚棋子。红方先手，第一枚必翻出红子。人机对弈时你执红。吃光对方棋子，或让对方无棋可走且无暗棋可翻，即可获胜。同一棋盘和相同行棋方第三次出现时判和。</p>
+<p>双方各有 16 枚棋子。红方先手，第一枚必翻出红子。人机对弈时你执红。吃光对方棋子，或让对方无棋可走且无暗棋可翻，即可获胜。同一盘面和行棋方第三次出现时，检查最近两次循环。只有一方每手都新造出合法吃子威胁时，判这一方长抓负。双方都持续抓，或双方都没有持续抓，判和。</p>
 <h3>好友联机</h3>
 <p>点「联机」创建房间，把邀请链接私发给一位朋友。房主执红，朋友执蓝。两人都要保持网页打开。断线后页面会自动重连。</p>
 <p>联机时不能代走。悔棋会撤回上一手，悔棋和重开都需要对方同意。点「房间」可离开对局。</p>
@@ -440,7 +440,7 @@ body.online .main:disabled{background:#44433e;color:#aaa9a4;box-shadow:none;text
 <p id="endText"></p>
 <button class="main" id="modalNewGameBtn">再来一局</button>
 </dialog>
-<script src="./fanqi.js?v=fa743c139873"></script>
+<script src="./fanqi.js?v=b597c060f11a"></script>
 <script>
     'use strict';
     const $ = query => document.querySelector(query);
@@ -452,7 +452,7 @@ body.online .main:disabled{background:#44433e;color:#aaa9a4;box-shadow:none;text
     const REASONS = {
       elimination:'对方棋子已全部被吃掉',
       no_moves:'对方无棋可走，也没有暗棋可翻',
-      threefold:'同一盘面与行棋方已出现三次'
+      threefold:'同一局面已出现三次，双方无单方长抓'
     };
 
     // The engine owns the position and all legal actions. The UI keeps a read-only snapshot.
@@ -594,7 +594,9 @@ body.online .main:disabled{background:#44433e;color:#aaa9a4;box-shadow:none;text
       if(over){
         els.winnerText.textContent=result;
         els.winnerText.style.color=state.winner==='red'?'#ff9187':state.winner==='blue'?'#86baf0':'';
-        $('#endText').textContent=REASONS[state.reason]+'，共 '+state.ply+' 手。';
+        const reason=state.reason==='perpetual_chase'
+          ? COLORS[state.winner==='red'?'blue':'red']+'持续追抓，判负' : REASONS[state.reason];
+        $('#endText').textContent=reason+'，共 '+state.ply+' 手。';
       }
     }
     function renderSummary(){
@@ -969,7 +971,7 @@ body.online .main:disabled{background:#44433e;color:#aaa9a4;box-shadow:none;text
         const secret=binary(key);
         r.cipher=await crypto.subtle.importKey('raw',secret,'AES-GCM',false,['encrypt','decrypt']);
         const digest=await crypto.subtle.digest('SHA-256',secret);
-        r.url='wss://itty.ws/c/dafanqi-v1-'+b64(new Uint8Array(digest))+'?announce=true';
+        r.url='wss://itty.ws/c/dafanqi-v2-'+b64(new Uint8Array(digest))+'?announce=true';
         if(net!==r)return;
         connect(r);
         r.timer=setInterval(()=>tick(r),2000);

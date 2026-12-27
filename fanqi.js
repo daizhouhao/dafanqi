@@ -16,21 +16,22 @@
  * {type:'move'|'capture',from:[行,列],to:[行,列]}。炮吃子必落在目标格。
  * state().mandatoryFlip 表示只能翻棋。remaining 含暗子，hidden 是未翻棋子库存。
  * status 为 'playing'|'won'|'draw'。终局 winner 为胜方或 null，reason 为
- * 'elimination'（吃光）、'no_moves'（无棋可动且无暗子）、'threefold'（三次重复）。
+ * 'elimination'（吃光）、'no_moves'（无棋可动且无暗子）、'perpetual_chase'（长抓负）、
+ * 'threefold'（三次重复和棋）。最近两个循环内，只有一方每手都新造出合法吃子威胁时，
+ * 该方负。现成的吃子机会、单纯跟走或防守不算新威胁。
  * 同一局面的判据是相同棋盘和相同行棋方，不区分同名棋子的个体。
  * 每次翻棋从未翻库存中按数量无放回抽取，首翻限红。悔棋后该次抽取作废。
  * 人和电脑共用同一套规则，没有暗子位置表。双方都可以主动翻棋。
  *
  * g.analyzeSync({ms}) 为阻塞版。异步版在独立 Worker 中计算。
  * 分析结果 {move, exact, utility, score, depth, nodes, elapsedMs, revision}。
- * ≤4 枚（含暗子）完整求解，utility 为当前方的最优期望效用，胜 +1、和 0、负 -1。
- * method='endgame' 表示完整残局求解。更大局面只在独立验证后标记 exact=true，
- * method 为 'forcedWin'、'forcedDraw' 或 'forcedLoss'。每个可能翻出的棋子都要满足证明。
- * optimalMove=true 表示走法已确定最优（精确求值，或仅有一种合法操作）。
- * 即使只有一种操作，胜负也可能未知。winWithin 有数值时给出最多几手内获胜（双方行动均计）。
- * 若通过换入必胜残局给出证明，winWithin 为 null，残局反推槽位记入 endgameNodes。
- * 其余局面 method='search' 使用限时选择性搜索，score 是当前方的启发式估分，
- * 不能解读成胜率或必胜。proofNodes 计验证节点，cacheHits 计搜索置换表命中。
+ * 内嵌算法对 ≤4 枚（含暗子）调用残局求解。它以三次重复均和棋为前提，
+ * 深层估值与证明只供选招参考，不作为长抓规则下的确定结论。
+ * method='repetition' 表示当前一步已按实战规则算出重复终局，utility 为该步结果。
+ * method='chaseAvoidance' 表示为了避开立即长抓负而换招。
+ * method='endgame' 与 'search' 分别使用原残局表与限时搜索。score 为参考估值，
+ * 不代表胜率或必胜。exact 只用于已确定的最优结果，optimalMove 也涵盖唯一合法走法。
+ * winWithin=1 表示一步获胜。proofNodes 与 cacheHits 是内嵌算法的运行统计。
  * nodes 在普通搜索中计搜索节点，在残局中计本次构造的表项槽位（可复用）。
  * ms 为思考预算，默认 1200，允许 1..30000。精确残局不截断，Worker 启动另计。
  * depth 为完成的搜索迭代层级，翻棋扩展与吃子延伸使各分支实际长度不同。
@@ -129,6 +130,19 @@
     const n=rules.legal(base,base+128);
     return Array.from(new Int32Array(mem,base+128,n),c=>decodeMove(c,p.b));
   }
+  function createsCaptureThreat(before, after, move) {
+    // Compare the same attacking piece even when it has changed squares.
+    // Include stationary cannons whose screen was moved by another piece.
+    const previousCaptures=new Set(before.moves.filter(m=>m.type==='capture')
+      .map(m=>index(m.from)*N+index(m.to)));
+    const captures=generate({...after,side:before.side});
+    const from=index(move.from), to=index(move.to);
+    return captures.some(m=>{
+      if(m.type!=='capture')return false;
+      const attacker=index(m.from);
+      return !previousCaptures.has((attacker===to?from:attacker)*N+index(m.to));
+    });
+  }
   // runSearch 与 instantiate 也在纯计算 Worker 内使用。单个同步实例永不并发访问。
   function runSearch(task,engine) {
     const t0=performance.now(), e=engine||instantiate(task.mod), s=e.buffer();
@@ -222,12 +236,35 @@
     const positions=[], log=[];
     let revision=0, job=null,service=null;
     const current=()=>positions[positions.length-1];
-    function append(p, reversible) {
+    function repetition(p, history=positions) {
+      p.times=1;
+      let oldest=-1;
+      for(let i=history.length-1;i>=p.start;i--){
+        if(history[i].key!==p.key)continue;
+        if(++p.times===3){oldest=i;break;}
+      }
+      if(oldest<0)return null;
+      // Only the latest two cycles count. Captures and reveals reset the window,
+      // so each turn in this interval is an ordinary move.
+      const chasing=[true,true];
+      for(let i=oldest;i<history.length;i++){
+        const before=history[i];
+        const after=i+1===history.length?p:history[i+1];
+        if(chasing[before.side]&&!createsCaptureThreat(before,after,after.arrival)){
+          chasing[before.side]=false;
+          if(!chasing[1-before.side])break;
+        }
+      }
+      return chasing[0]===chasing[1]
+        ? {reason:'threefold',winner:null}
+        : {reason:'perpetual_chase',winner:chasing[0]?'blue':'red'};
+    }
+    function append(p, move) {
       p.key=String.fromCharCode(...p.b,p.side);
       // 翻棋减少暗子数，吃子减少棋子总数，其前的局面不可能再出现。
-      p.start=reversible?current().start:positions.length;
-      p.times=1;
-      for(let i=p.start;i<positions.length;i++) if(positions[i].key===p.key) p.times++;
+      p.start=move?.type==='move'?current().start:positions.length;
+      p.arrival=move;
+      const repeated=repetition(p);
       p.remaining=p.bag.slice();
       for(const t of p.b) if(t && t!==DOWN) p.remaining[t]++;
       p.moves=generate(p);
@@ -237,7 +274,7 @@
         p.reason='elimination';
       } else if(!p.moves.length) {
         p.winner=sides[1-p.side];p.reason='no_moves';
-      } else if(p.times>=3) p.reason='threefold';
+      } else if(repeated) Object.assign(p,repeated);
       if(p.reason) p.moves=[];
       positions.push(p);
     }
@@ -275,7 +312,7 @@
       if(recorded) check(recorded.piece===entry.piece && recorded.player===entry.player &&
         recorded.captured===entry.captured,'存档与走法不符');
       cancel();
-      append(q,m.type==='move');
+      append(q,action);
       log.push(entry);revision++;
     }
     function taskFor(ms) {
@@ -289,18 +326,55 @@
       }
       return {mod:engineModule(),input:encode(p),past,exact:p.b.filter(Boolean).length<=4,ms,revision};
     }
+    function quietPosition(p, move) {
+      const board=p.b.slice();
+      const from=index(move.from),to=index(move.to);
+      board[to]=board[from];
+      board[from]=0;
+      const side=1-p.side;
+      return {b:board,bag:p.bag,side,first:false,start:p.start,arrival:move,
+        key:String.fromCharCode(...board,side)};
+    }
+    function opponentCanCompleteChase(p, candidate) {
+      if(candidate.outcome||candidate.move.type!=='move'||positions.length-p.start<7)return false;
+      const after=quietPosition(p,candidate.move);
+      after.moves=generate(after);
+      const history=[...positions,after];
+      return after.moves.some(reply=>reply.type==='move'
+        && repetition(quietPosition(after,reply),history)?.winner===sides[after.side]);
+    }
     function report(raw, task) {
       if(revision!==task.revision) throw aborted();
       const p=current(), move=decodeMove(raw.code,p.b);
       check(p.moves.some(m=>index(m.to)===index(move.to) && m.type===move.type &&
         (!m.from||index(m.from)===index(move.from))),'引擎返回了非法操作');
-      const proven=raw.proof!==0, exact=task.exact||proven;
-      const value=raw.proof===-3?-1:raw.proof===-2?0:1;
-      return {move,revision,exact,optimalMove:exact||p.moves.length===1,
-        utility:proven?value:task.exact?raw.value/24:null,
-        method:task.exact?'endgame':!proven?'search':value<0?'forcedLoss':value?'forcedWin':'forcedDraw',
-        score:exact?null:raw.value,depth:task.exact?null:raw.depth,
-        winWithin:raw.proof>0?raw.proof:null, nodes:raw.nodes,elapsedMs:raw.elapsedMs,
+      const us=sides[p.side];
+      const choices=p.moves.map(candidate=>({
+        move:candidate,
+        outcome:candidate.type==='move'&&positions.length-p.start>=8
+          ? repetition(quietPosition(p,candidate)):null
+      }));
+      const preferred=choices.find(c=>c.move.type===move.type && index(c.move.to)===index(move.to)
+        && (!c.move.from||index(c.move.from)===index(move.from)));
+      const losing=c=>c.outcome?.winner===sides[1-p.side];
+      const winning=choices.find(c=>c.outcome?.winner===us);
+      let chosen=winning||preferred;
+      if(!winning && (losing(preferred)||opponentCanCompleteChase(p,preferred))){
+        chosen=choices.find(c=>c.outcome?.reason==='threefold')
+          || choices.find(c=>c.move.type==='capture')
+          || choices.find(c=>!losing(c)&&!opponentCanCompleteChase(p,c))
+          || choices.find(c=>!losing(c))
+          || preferred;
+      }
+      const outcome=chosen.outcome;
+      const immediateWin=!!winning||(!outcome&&raw.proof===1&&chosen===preferred);
+      const forcedLoss=choices.every(losing);
+      const exact=immediateWin||forcedLoss||(!!outcome&&choices.length===1);
+      const utility=outcome?outcome.winner===us?1:outcome.winner?-1:0:immediateWin?1:null;
+      return {move:chosen.move,revision,exact,optimalMove:exact||p.moves.length===1,utility,
+        method:outcome?'repetition':chosen!==preferred?'chaseAvoidance':task.exact?'endgame':'search',
+        score:exact||chosen!==preferred?null:raw.value,depth:task.exact?null:raw.depth,
+        winWithin:immediateWin?1:null, nodes:raw.nodes,elapsedMs:raw.elapsedMs,
         proofNodes:raw.proofNodes,endgameNodes:task.exact?raw.nodes:raw.endgameNodes,cacheHits:task.exact?null:raw.hits};
     }
     function play(action,expectedRevision) {
@@ -317,7 +391,7 @@
         return report(raw,task);
       } finally {if(job===currentJob) job=null;}
     }
-    append(parsePosition(initial),false);
+    append(parsePosition(initial),null);
     for(const step of replay) act(step,undefined,step);
     return Object.freeze({
       state, play, analyze, cancel,
@@ -333,7 +407,7 @@
       },
       reset() {
         cancel();service?.stop();positions.length=log.length=0;
-        append(parsePosition(),false);revision++;return state();
+        append(parsePosition(),null);revision++;return state();
       },
       analyzeSync({ms=1200}={}) {
         const task=taskFor(ms);
